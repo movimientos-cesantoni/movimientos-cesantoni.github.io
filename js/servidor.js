@@ -4,7 +4,7 @@
  * La seguridad real la imponen las reglas de Firestore (firestore.rules, bloque «Solicitudes de movimientos»).
  */
 import * as fb from './firebase-sdk.js?v=13';
-import * as C from './catalogos.js?v=34';
+import * as C from './catalogos.js?v=35';
 
 const CFG = window.CP_CONFIG || {};
 const COL = { config: 'sm_config', admins: 'sm_admins', inv: 'sm_invitaciones', sol: 'sm_solicitudes', correos: 'sm_correos', aut: 'sm_autorizaciones' };
@@ -311,7 +311,25 @@ export async function salirSolicitante() { await fb.signOut(auth); return true; 
 /* Enlace para crear una nueva contraseña (lo envía Firebase). Si Firebase no acepta la liga de regreso (dominio no
    autorizado), se reintenta sin ella para que el correo salga de todos modos. «Correo no registrado» se responde igual
    que un envío correcto, para no revelar qué correos tienen cuenta; los demás errores sí se muestran. */
+const AVISO_GMAIL = 'Llega de «CESANTONI Logística». Si no lo ves, revisa «Correo no deseado» o «Spam».';
 const AVISO_REMITENTE = 'Revisa también «Correo no deseado» o «Spam»: lo envía noreply@proveedores-cesantoni.firebaseapp.com.';
+/* Primero por Gmail (Apps Script: genera el enlace oficial de Firebase y lo manda como los demás correos, porque los
+   servidores de correo de empresa bloquean a noreply@…firebaseapp.com). Si el script no responde, Firebase lo manda. */
+async function enlacePorGmail(correo, ambito) {
+  if (!(CFG.correo && /^https:\/\//.test(CFG.correo.url || ''))) return false;
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const r = await fetch(CFG.correo.url, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ accion: 'restablecer', correo, ambito }) });
+    const j = await r.json().catch(() => ({}));
+    return j.ok === true;
+  } catch (e) { return false; } finally { clearTimeout(t); }
+}
+async function enlaceClave(correo, ambito, url) {
+  if (await enlacePorGmail(correo, ambito)) return AVISO_GMAIL;
+  await enviarEnlaceClave(correo, url);
+  return AVISO_REMITENTE;
+}
 async function enviarEnlaceClave(correo, url) {
   try { await fb.sendPasswordResetEmail(auth, correo, { url }); return; }
   catch (e) {
@@ -327,8 +345,8 @@ const envioFallido = (e) => fallo(e.code === 'auth/too-many-requests' ? 'Se pidi
 export async function recuperarClave(correo) {
   correo = String(correo || '').trim().toLowerCase();
   if (!correoOk(correo)) throw fallo('Escribe tu correo completo.');
-  await enviarEnlaceClave(correo, urlPortal());
-  return 'Si ' + correo + ' tiene solicitudes, en unos minutos te llegará un enlace para crear una nueva clave. ' + AVISO_REMITENTE;
+  const aviso = await enlaceClave(correo, 'movimientos-portal', urlPortal());
+  return 'Si ' + correo + ' tiene solicitudes, en unos minutos te llegará un enlace para crear una nueva clave. ' + aviso;
 }
 
 function resumen(s) {
@@ -661,8 +679,8 @@ export async function adminEntrar(correo, clave) {
 export async function adminRecuperar(correo) {
   correo = String(correo || '').trim().toLowerCase();
   if (!correoOk(correo)) throw fallo('Escribe tu correo completo.');
-  await enviarEnlaceClave(correo, urlPanel());
-  return 'Si ' + correo + ' tiene acceso, en unos minutos le llegará un enlace para crear una nueva contraseña. ' + AVISO_REMITENTE;
+  const aviso = await enlaceClave(correo, 'movimientos-panel', urlPanel());
+  return 'Si ' + correo + ' tiene acceso, en unos minutos le llegará un enlace para crear una nueva contraseña. ' + aviso;
 }
 export async function adminSalir() { yoCache = null; await fb.signOut(auth); return true; }
 export async function adminYo() { return publico(await sesionPanel(false)); }
