@@ -4,7 +4,7 @@
  * La seguridad real la imponen las reglas de Firestore (firestore.rules, bloque «Solicitudes de movimientos»).
  */
 import * as fb from './firebase-sdk.js?v=13';
-import * as C from './catalogos.js?v=35';
+import * as C from './catalogos.js?v=36';
 
 const CFG = window.CP_CONFIG || {};
 const COL = { config: 'sm_config', admins: 'sm_admins', inv: 'sm_invitaciones', sol: 'sm_solicitudes', correos: 'sm_correos', aut: 'sm_autorizaciones' };
@@ -80,7 +80,9 @@ function hoy() { const p = partesFecha(); return p.year + '-' + p.month + '-' + 
 function azar(n, chars) { const b = new Uint8Array(n); crypto.getRandomValues(b); return Array.from(b, (x) => chars[x % chars.length]).join(''); }
 const nuevoId = () => azar(20, 'abcdefghijklmnopqrstuvwxyz0123456789');
 const nuevaClave = () => { const c = azar(8, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'); return c.slice(0, 4) + '-' + c.slice(4); };
-const correoOk = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || ''));
+/* Correo: sin espacios, en minúsculas y sin signos pegados al inicio o al final (un «.» o «,» copiado de un texto). */
+const limpiaCorreo = (v) => String(v || '').trim().toLowerCase().replace(/^[\s.,;:<>«»"']+|[\s.,;:<>«»"']+$/g, '');
+const correoOk = (v) => /^[^\s@,;<>«»]+@[^\s@,;<>«».]+(\.[^\s@,;<>«».]+)*\.[a-z]{2,}$/i.test(String(v || ''));
 const tipoNombre = (k) => { const t = CAT.tipos.concat(C.TIPOS).find((x) => x[0] === k); return t ? t[1] : k; };
 /* «Normal» es el nombre anterior de «Programado». */
 const prioridad = (p) => (p === 'Normal' ? 'Programado' : p || '');
@@ -192,7 +194,7 @@ async function porEmailJS(para, c, html) {
 }
 /* Envía y deja constancia en sm_correos. Nunca detiene el flujo si falla. */
 async function enviarCorreo(c) {
-  const para = [...new Set([].concat(c.para || []).map((x) => String(x || '').trim().toLowerCase()).filter(correoOk))];
+  const para = [...new Set([].concat(c.para || []).map((x) => limpiaCorreo(x)).filter(correoOk))];
   const reg = { fecha: ahora(), folio: c.folio || '', para: para.join(', '), asunto: c.asunto, estado: 'error', error: '', medio: '' };
   if (!para.length) reg.error = c.plantilla === 'interno' ? 'Sin correos de aviso (Panel › Configuración).' : 'Correo no válido.';
   else {
@@ -225,6 +227,7 @@ function validar(d) {
     if (c[2] && !v) errores[c[0]] = 'Obligatorio.';
     else if (v.length > c[3]) errores[c[0]] = 'Máximo ' + c[3] + ' caracteres.';
   });
+  if (d.correo) d.correo = limpiaCorreo(d.correo);
   if (d.correo && !correoOk(d.correo)) errores.correo = 'Escribe un correo válido.';
   if (d.producto_tipo && !CAT.productos.some((x) => x[0] === d.producto_tipo)) errores.producto_tipo = 'Elige qué envías.';
   if (d.producto_tipo === 'Otro' && !d.producto_otro) errores.producto_otro = 'Obligatorio.';
@@ -301,7 +304,7 @@ export function configPortal() {
 }
 
 export async function entrarSolicitante(correo, clave) {
-  correo = String(correo || '').trim().toLowerCase();
+  correo = limpiaCorreo(correo);
   if (!correoOk(correo) || !clave) throw fallo('Escribe tu correo y tu clave.');
   const t = String(clave).trim();
   await fb.signInWithEmailAndPassword(auth, correo, /^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/.test(t) ? t.toUpperCase() : t);
@@ -312,7 +315,7 @@ export async function salirSolicitante() { await fb.signOut(auth); return true; 
    autorizado), se reintenta sin ella para que el correo salga de todos modos. «Correo no registrado» se responde igual
    que un envío correcto, para no revelar qué correos tienen cuenta; los demás errores sí se muestran. */
 const AVISO_GMAIL = 'Llega de «CESANTONI Logística». Si no lo ves, revisa «Correo no deseado» o «Spam».';
-const AVISO_REMITENTE = 'Revisa también «Correo no deseado» o «Spam»: lo envía noreply@proveedores-cesantoni.firebaseapp.com.';
+const AVISO_REMITENTE = 'Revisa también «Correo no deseado» o «Spam». Lo envía «noreply@proveedores-cesantoni.firebaseapp.com»';
 /* Primero por Gmail (Apps Script: genera el enlace oficial de Firebase y lo manda como los demás correos, porque los
    servidores de correo de empresa bloquean a noreply@…firebaseapp.com). Si el script no responde, Firebase lo manda. */
 async function enlacePorGmail(correo, ambito) {
@@ -343,10 +346,10 @@ const envioFallido = (e) => fallo(e.code === 'auth/too-many-requests' ? 'Se pidi
   : e.code === 'auth/network-request-failed' ? 'Sin conexión. Revisa tu internet e intenta de nuevo.'
   : 'No se pudo enviar el correo (' + (e.code || e.message) + '). Avisa al administrador del panel.');
 export async function recuperarClave(correo) {
-  correo = String(correo || '').trim().toLowerCase();
+  correo = limpiaCorreo(correo);
   if (!correoOk(correo)) throw fallo('Escribe tu correo completo.');
   const aviso = await enlaceClave(correo, 'movimientos-portal', urlPortal());
-  return 'Si ' + correo + ' tiene solicitudes, en unos minutos te llegará un enlace para crear una nueva clave. ' + aviso;
+  return 'Si «' + correo + '» tiene solicitudes, en unos minutos te llegará un enlace para crear una nueva clave. ' + aviso;
 }
 
 function resumen(s) {
@@ -429,7 +432,7 @@ function prepararDatos(datos) {
 /* Confirmación del correo de quien solicita: una clave de 6 dígitos que llega a ese correo. */
 let codigoCorreo = null, correoConfirmado = '';
 export async function enviarCodigoCorreo(correo) {
-  correo = String(correo || '').trim().toLowerCase();
+  correo = limpiaCorreo(correo);
   if (!correoOk(correo)) throw fallo('Escribe un correo válido.');
   if (codigoCorreo && codigoCorreo.correo === correo && Date.now() - codigoCorreo.creado < 20000) throw fallo('Ya te enviamos una clave; espera unos segundos para pedir otra.');
   const codigo = azar(6, '0123456789');
@@ -437,11 +440,11 @@ export async function enviarCodigoCorreo(correo) {
   const reg = await enviarCorreo({ plantilla: 'solicitante', para: correo, etiqueta: 'CLAVE DE CONFIRMACIÓN', asunto: 'Tu clave de confirmación: ' + codigo,
     titulo: 'Confirma tu correo', parrafos: ['Escribe esta clave en el formulario de solicitudes de Logística para confirmar que este correo es tuyo.'],
     datos: [['Clave de confirmación', codigo]], nota: 'Vence en 30 minutos. Si tú no la pediste, ignora este correo.' });
-  if (reg.estado !== 'enviado') { codigoCorreo = null; throw fallo('No pudimos enviar la clave a ' + correo + '. Revisa que el correo esté bien escrito e inténtalo de nuevo.'); }
-  return 'Te enviamos una clave de 6 dígitos a ' + correo + '. Si no la ves, revisa la carpeta de correo no deseado.';
+  if (reg.estado !== 'enviado') { codigoCorreo = null; throw fallo('No pudimos enviar la clave a «' + correo + '». Revisa que el correo esté bien escrito e inténtalo de nuevo.'); }
+  return 'Te enviamos una clave de 6 dígitos a «' + correo + '». Si no la ves, revisa la carpeta de correo no deseado.';
 }
 export function verificarCodigoCorreo(correo, codigo) {
-  correo = String(correo || '').trim().toLowerCase();
+  correo = limpiaCorreo(correo);
   codigo = String(codigo || '').replace(/\D/g, '');
   const c = codigoCorreo;
   if (!c || c.correo !== correo || Date.now() - c.creado > 30 * 60000 || c.intentos >= 5) return false;
@@ -482,7 +485,7 @@ export async function crearSolicitud(datos, cuenta) {
   });
   const sol = await getOne(ref(COL.sol, folio));
   const fechas = fechasTexto(sol), ruta = lugarTexto(sol, 'origen') + ' → ' + lugarTexto(sol, 'destino');
-  const avisoAut = !sol.aut_motivo ? [] : sol.aut_estado ? ['Requiere autorización (' + sol.aut_motivo.toLowerCase() + '). Le enviamos la solicitud de autorización a ' + sol.aut_correo + '; te avisaremos su respuesta.']
+  const avisoAut = !sol.aut_motivo ? [] : sol.aut_estado ? ['Requiere autorización (' + sol.aut_motivo.toLowerCase() + '). Le enviamos la solicitud de autorización a «' + sol.aut_correo + '»; te avisaremos su respuesta.']
     : ['Requiere autorización (' + sol.aut_motivo.toLowerCase() + '): queda como evidencia el correo de autorización que adjuntaste.'];
   await enviarCorreo({ plantilla: 'solicitante', folio, para: d.correo, asunto: 'Solicitud ' + folio + ' recibida · ' + productoNombre(sol),
     titulo: 'Recibimos tu solicitud', parrafos: ['Hola ' + d.solicitante + ', Logística ya tiene tu solicitud. Te avisaremos por este medio cada avance.']
@@ -652,7 +655,7 @@ export async function adminEstado() {
   return { tieneAdmin: !!inicio };
 }
 export async function adminPrimer({ nombre, correo, clave }) {
-  correo = String(correo || '').trim().toLowerCase(); nombre = String(nombre || '').trim();
+  correo = limpiaCorreo(correo); nombre = String(nombre || '').trim();
   if (!nombre || !correoOk(correo)) throw fallo('Escribe tu nombre y un correo válido.');
   if (!claveOk(clave)) throw fallo(CLAVE_MSG);
   if ((await adminEstado()).tieneAdmin) throw fallo('El panel ya tiene administrador. Inicia sesión.');
@@ -667,7 +670,7 @@ export async function adminPrimer({ nombre, correo, clave }) {
   return { token: 'firebase', usuario: publico(await yo()) };
 }
 export async function adminEntrar(correo, clave) {
-  correo = String(correo || '').trim().toLowerCase();
+  correo = limpiaCorreo(correo);
   if (!correoOk(correo) || !clave) throw fallo('Escribe tu correo y tu contraseña.');
   try { await fb.signInWithEmailAndPassword(auth, correo, clave); }
   catch (e) { if (['auth/too-many-requests', 'auth/operation-not-allowed', 'auth/network-request-failed'].includes(e.code)) throw e; throw fallo('Correo o contraseña incorrectos.'); }
@@ -677,10 +680,10 @@ export async function adminEntrar(correo, clave) {
   return { token: 'firebase', usuario: publico(a) };
 }
 export async function adminRecuperar(correo) {
-  correo = String(correo || '').trim().toLowerCase();
+  correo = limpiaCorreo(correo);
   if (!correoOk(correo)) throw fallo('Escribe tu correo completo.');
   const aviso = await enlaceClave(correo, 'movimientos-panel', urlPanel());
-  return 'Si ' + correo + ' tiene acceso, en unos minutos le llegará un enlace para crear una nueva contraseña. ' + aviso;
+  return 'Si «' + correo + '» tiene acceso, en unos minutos le llegará un enlace para crear una nueva contraseña. ' + aviso;
 }
 export async function adminSalir() { yoCache = null; await fb.signOut(auth); return true; }
 export async function adminYo() { return publico(await sesionPanel(false)); }
@@ -917,7 +920,7 @@ export async function adminGuardarAvisos(_t, texto) {
 export async function adminGuardarAlertas(_t, personas) {
   soloAdmin(await sesionPanel(true));
   const validas = C.ALERTAS.map((x) => x[0]), vistos = new Set();
-  const lista = [].concat(personas || []).map((x) => ({ nombre: String(x.nombre || '').trim().slice(0, 120), correo: String(x.correo || '').trim().toLowerCase(),
+  const lista = [].concat(personas || []).map((x) => ({ nombre: String(x.nombre || '').trim().slice(0, 120), correo: limpiaCorreo(x.correo),
     alertas: [].concat(x.alertas || []).filter((y) => validas.includes(y)) })).filter((x) => x.correo);
   const malos = lista.filter((x) => !correoOk(x.correo)).map((x) => x.correo);
   if (malos.length) throw fallo('Correos no válidos: ' + malos.join(', '));
@@ -987,7 +990,7 @@ export async function adminGuardarUsuario(_t, datos) {
   const a = await sesionPanel(true);
   soloAdmin(a);
   datos = datos || {};
-  const nombre = String(datos.nombre || '').trim(), correo = String(datos.correo || '').trim().toLowerCase();
+  const nombre = String(datos.nombre || '').trim(), correo = limpiaCorreo(datos.correo);
   const rol = rolValido(datos.rol);
   if (!nombre) throw fallo('Escribe el nombre.');
   if (datos.usuario) {
@@ -1043,7 +1046,7 @@ async function mandarAutorizacion(s, correo, costo, quien) {
     : { aut_enviada: t, actualizada: t });
   b.set(ref(COL.sol, folio, 'seguimiento', nuevoId()), { fecha: t, autor: quien.logistica ? quien.nombre + ' (Logística)' : s.solicitante,
     autor_tipo: quien.logistica ? 'logistica' : 'solicitante', visible: true, estado: s.estado,
-    mensaje: (quien.logistica ? 'Se envió' : 'Se envió automáticamente') + ' la solicitud de autorización de costo a ' + correo + '.' });
+    mensaje: (quien.logistica ? 'Se envió' : 'Se envió automáticamente') + ' la solicitud de autorización de costo a «' + correo + '».' });
   await b.commit();
   /* Copia de la cotización para que quien autoriza la vea desde la liga, sin cuenta. */
   for (const x of cotizaciones) {
@@ -1055,7 +1058,7 @@ async function mandarAutorizacion(s, correo, costo, quien) {
     parrafos: [s.solicitante + ' (' + s.area + ' · ' + s.correo + ') solicitó un servicio de Logística que requiere tu autorización.', 'Motivo: ' + motivo + '.'],
     datos: resumenAut.filter((x) => x.k !== 'Folio' && x.k !== 'Motivo de la autorización').map((x) => [x.k, x.v]),
     botones: [{ texto: '✓ Autorizar costo', url: urlAutorizar(token, 'autorizar'), color: '#17693F' }, { texto: '✕ Rechazar', url: urlAutorizar(token, 'rechazar'), color: '#B42318' }],
-    nota: 'Al dar clic se abre la plataforma para confirmar tu respuesta. La respuesta queda registrada en el folio como evidencia de la autorización. Si tienes dudas, responde a ' + s.correo + '.' });
+    nota: 'Al dar clic se abre la plataforma para confirmar tu respuesta. La respuesta queda registrada en el folio como evidencia de la autorización. Si tienes dudas, responde a «' + s.correo + '».' });
 }
 export async function adminEnviarAutorizacion(_t, folio, opciones) {
   const a = await sesionPanel(true);
@@ -1064,7 +1067,7 @@ export async function adminEnviarAutorizacion(_t, folio, opciones) {
   const s = await getOne(ref(COL.sol, folio));
   if (!s) throw fallo('No existe la solicitud ' + folio + '.');
   if (s.aut_estado && s.aut_estado !== C.AUT_PENDIENTE) throw fallo('La autorización ya tiene respuesta: ' + s.aut_estado + '.');
-  const correo = String(opciones.correo || s.aut_correo || '').trim().toLowerCase();
+  const correo = limpiaCorreo(opciones.correo || s.aut_correo);
   if (!correoOk(correo)) throw fallo('Escribe el correo de quien autoriza el costo.');
   const costo = String(opciones.costo !== undefined ? opciones.costo : s.costo_cotizado || '').trim().slice(0, 160);
   const reg = await mandarAutorizacion(s, correo, costo, { logistica: true, nombre: a.nombre });

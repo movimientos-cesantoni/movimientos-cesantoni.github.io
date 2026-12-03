@@ -1,5 +1,5 @@
 /* Formulario y seguimiento de solicitudes (Liga 1). Misma interfaz que la versión probada, con acceso de Firebase. */
-import * as API from './servidor.js?v=35';
+import * as API from './servidor.js?v=36';
 window.API = API;
 (function () {
     'use strict';
@@ -314,7 +314,7 @@ window.API = API;
       /* Clave de confirmación: llega al correo de quien solicita para confirmar que es suyo (no se pide si ya entró con su clave). */
       var correoConfirmado = '', claveEnviadaA = '';
       function confirmarCorreo() {
-        var correoActual = function () { return String(valor('correo') || '').trim().toLowerCase(); };
+        var correoActual = function () { return String(valor('correo') || '').trim().toLowerCase().replace(/^[\s.,;:<>«»"']+|[\s.,;:<>«»"']+$/g, ''); };
         var codigo = h('input', { class: 'entrada', id: 'f-codigo', inputmode: 'numeric', maxlength: 6, autocomplete: 'one-time-code', placeholder: '6 dígitos', 'aria-label': 'Clave de confirmación' });
         var boton = h('button', { class: 'btn btn-osc', type: 'button' }, 'Enviar clave a mi correo');
         var nota = h('p', { class: 'ayuda' }, 'Para confirmar que eres tú, te enviamos una clave de 6 dígitos a tu correo.');
@@ -340,7 +340,7 @@ window.API = API;
           var correo = correoActual();
           if (correoConfirmado && correoConfirmado === correo) return '';
           if (claveEnviadaA !== correo) return 'Da clic en «Enviar clave a mi correo» y escribe la clave que te llegue.';
-          return 'Escribe la clave de 6 dígitos que te enviamos a ' + correo + '.';
+          return 'Escribe la clave de 6 dígitos que te enviamos a «' + correo + '».';
         };
         return wrap;
       }
@@ -608,7 +608,7 @@ window.API = API;
         mount(infoAutDoc, h('p', null, !(cesantoni() || fuera) ? 'Esta solicitud no requiere autorización de costo. Si tienes una autorización por escrito, puedes adjuntarla.'
           : !cfg.autorizacion_correo ? [h('b', null, 'Obligatorio: '), 'adjunta el correo donde se confirmó o autorizó el gasto', cesantoni() ? ' (lo absorbe CESANTONI).' : ' (menos de 48 horas).']
           : ['Esta solicitud requiere autorización', cesantoni() ? ' del costo (lo absorbe CESANTONI)' : ' del Gerente de Área (menos de 48 horas)',
-            '. El resultado aparecerá aquí como ', h('b', null, 'Pendiente de autorización'), correoAut ? ' hasta que responda ' + correoAut + '.' : '.']));
+            '. El resultado aparecerá aquí como ', h('b', null, 'Pendiente de autorización'), correoAut ? ' hasta que responda «' + correoAut + '».' : '.']));
         enviar.disabled = activos()[paso] && activos()[paso].el === pasoResumen && valor('acepta_condiciones') !== 'Sí';
       }
 
@@ -861,8 +861,8 @@ window.API = API;
         h('h1', null, 'Solicitud recibida'),
         h('p', { class: 'gris' }, 'Te enviamos un correo con tu folio. Logística la revisará y te avisará cada avance.'),
         envio ? h('div', { class: 'aviso ' + (envio.estado === 'enviado' ? 'aviso-ok' : 'aviso-alerta'), style: 'text-align:left;max-width:460px;margin:14px auto 0' },
-          h('p', null, envio.estado === 'enviado' ? 'Enviamos la solicitud de autorización de costo a ' + envio.para + '. Te avisaremos cuando responda.'
-            : 'No se pudo enviar la solicitud de autorización a ' + envio.para + '. Logística la reenviará desde el panel.')) : null,
+          h('p', null, envio.estado === 'enviado' ? 'Enviamos la solicitud de autorización de costo a «' + envio.para + '». Te avisaremos cuando responda.'
+            : 'No se pudo enviar la solicitud de autorización a «' + envio.para + '». Logística la reenviará desde el panel.')) : null,
         clave ? h('div', { class: 'aviso aviso-info', style: 'text-align:left;max-width:460px;margin:14px auto 0' },
           h('p', null, h('b', null, 'Tu acceso para consultar tus solicitudes')),
           h('p', null, 'Correo: ', h('b', null, cfg.sesion.correo), h('br'), 'Clave: ', h('b', { style: 'font-size:18px;letter-spacing:1px' }, clave)),

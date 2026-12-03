@@ -1,7 +1,7 @@
 /* Panel de Logística (Liga 2): base de solicitudes. Misma interfaz que la versión probada, con acceso de Firebase. */
-import * as API from './servidor.js?v=35';
-import { libroXlsx, zipArchivos } from './xlsx.js?v=35';
-import { analizarPlantilla, crearGenerador, fechaLarga, aBase64, deBase64 } from './plantilla.js?v=35';
+import * as API from './servidor.js?v=36';
+import { libroXlsx, zipArchivos } from './xlsx.js?v=36';
+import { analizarPlantilla, crearGenerador, fechaLarga, aBase64, deBase64 } from './plantilla.js?v=36';
 window.API = API;
 (function () {
     'use strict';
@@ -408,7 +408,7 @@ window.API = API;
       enviarAut.addEventListener('click', function () {
         U.ocupado(enviarAut, true, 'Enviando…');
         run('adminEnviarAutorizacion', s.folio, { correo: autCorreo.value, costo: autCosto.value }).then(function (r) {
-          U.toast(r.envio && r.envio.estado === 'enviado' ? 'Solicitud de autorización enviada a ' + r.aut_correo + '.' : 'Se registró, pero el correo no salió: ' + ((r.envio && r.envio.error) || 'revisa «Correos enviados».'), !(r.envio && r.envio.estado === 'enviado'));
+          U.toast(r.envio && r.envio.estado === 'enviado' ? 'Solicitud de autorización enviada a «' + r.aut_correo + '».' : 'Se registró, pero el correo no salió: ' + ((r.envio && r.envio.error) || 'revisa «Correos enviados».'), !(r.envio && r.envio.estado === 'enviado'));
           pintarDetalle(r);
         }).catch(function (e) { U.ocupado(enviarAut, false); fallo(e); });
       });
