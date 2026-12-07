@@ -4,7 +4,7 @@
  * La seguridad real la imponen las reglas de Firestore (firestore.rules, bloque «Solicitudes de movimientos»).
  */
 import * as fb from './firebase-sdk.js?v=13';
-import * as C from './catalogos.js?v=36';
+import * as C from './catalogos.js?v=37';
 
 const CFG = window.CP_CONFIG || {};
 const COL = { config: 'sm_config', admins: 'sm_admins', inv: 'sm_invitaciones', sol: 'sm_solicitudes', correos: 'sm_correos', aut: 'sm_autorizaciones' };
@@ -119,7 +119,7 @@ const MSG = {
   'resource-exhausted': 'Se alcanzó el límite gratuito diario de la base de datos. Inténtalo mañana.',
   'auth/network-request-failed': 'Sin conexión. Revisa tu internet e inténtalo de nuevo.',
   'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
-  'auth/invalid-credential': 'Correo o clave incorrectos.',
+  'auth/invalid-credential': 'Correo o clave incorrectos. Si creaste una clave nueva, escríbela tal cual (respeta mayúsculas y minúsculas).',
   'auth/wrong-password': 'Correo o clave incorrectos.',
   'auth/user-not-found': 'Correo o clave incorrectos.',
   'auth/invalid-email': 'Escribe un correo válido.',
@@ -307,7 +307,14 @@ export async function entrarSolicitante(correo, clave) {
   correo = limpiaCorreo(correo);
   if (!correoOk(correo) || !clave) throw fallo('Escribe tu correo y tu clave.');
   const t = String(clave).trim();
-  await fb.signInWithEmailAndPassword(auth, correo, /^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/.test(t) ? t.toUpperCase() : t);
+  /* Primero tal cual (una clave nueva elegida por la persona respeta mayúsculas y minúsculas); si no coincide y tiene
+     la forma de la clave automática (XXXX-XXXX, siempre en mayúsculas), se intenta en mayúsculas. */
+  try { await fb.signInWithEmailAndPassword(auth, correo, t); }
+  catch (e) {
+    const mayus = t.toUpperCase();
+    if (!/^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/.test(t) || mayus === t || !/invalid-credential|wrong-password/.test(e.code || '')) throw e;
+    await fb.signInWithEmailAndPassword(auth, correo, mayus);
+  }
   return { correo };
 }
 export async function salirSolicitante() { await fb.signOut(auth); return true; }
