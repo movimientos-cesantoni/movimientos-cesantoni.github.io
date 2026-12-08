@@ -4,7 +4,7 @@
  * La seguridad real la imponen las reglas de Firestore (firestore.rules, bloque «Solicitudes de movimientos»).
  */
 import * as fb from './firebase-sdk.js?v=13';
-import * as C from './catalogos.js?v=37';
+import * as C from './catalogos.js?v=38';
 
 const CFG = window.CP_CONFIG || {};
 const COL = { config: 'sm_config', admins: 'sm_admins', inv: 'sm_invitaciones', sol: 'sm_solicitudes', correos: 'sm_correos', aut: 'sm_autorizaciones' };
@@ -179,7 +179,7 @@ async function porGmail(para, c, html) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 25000);
   try {
     const r = await fetch(CFG.correo.url, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ token: await u.getIdToken(), to: para, subject: c.asunto, html, text: textoPlano(c), proveedor_id: '' }) });
+      body: JSON.stringify({ app: 'movimientos', token: await u.getIdToken(), to: para, subject: c.asunto, html, text: textoPlano(c), proveedor_id: '' }) });
     const j = await r.json().catch(() => ({}));
     if (!j.ok) throw new Error(j.error || 'respuesta ' + r.status);
   } finally { clearTimeout(t); }

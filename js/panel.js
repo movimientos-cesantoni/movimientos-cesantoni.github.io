@@ -1,7 +1,7 @@
 /* Panel de Logística (Liga 2): base de solicitudes. Misma interfaz que la versión probada, con acceso de Firebase. */
-import * as API from './servidor.js?v=37';
-import { libroXlsx, zipArchivos } from './xlsx.js?v=37';
-import { analizarPlantilla, crearGenerador, fechaLarga, aBase64, deBase64 } from './plantilla.js?v=37';
+import * as API from './servidor.js?v=38';
+import { libroXlsx, zipArchivos } from './xlsx.js?v=38';
+import { analizarPlantilla, crearGenerador, fechaLarga, aBase64, deBase64 } from './plantilla.js?v=38';
 window.API = API;
 (function () {
     'use strict';
