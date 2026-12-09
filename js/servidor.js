@@ -4,7 +4,7 @@
  * La seguridad real la imponen las reglas de Firestore (firestore.rules, bloque «Solicitudes de movimientos»).
  */
 import * as fb from './firebase-sdk.js?v=13';
-import * as C from './catalogos.js?v=38';
+import * as C from './catalogos.js?v=39';
 
 const CFG = window.CP_CONFIG || {};
 const COL = { config: 'sm_config', admins: 'sm_admins', inv: 'sm_invitaciones', sol: 'sm_solicitudes', correos: 'sm_correos', aut: 'sm_autorizaciones' };
@@ -501,6 +501,7 @@ export async function crearSolicitud(datos, cuenta) {
       .concat([['Qué envías', productoNombre(sol)], ['Movimiento', movimientoNombre(sol)], ['Tipo de servicio', sol.forma_envio]], fechas, [['Ruta', ruta]]),
     boton: { texto: 'Ver mis solicitudes', url: urlPortal() },
     nota: claveNueva ? 'Con tu correo y esta clave consultas todas tus solicitudes. Si la pierdes, en el portal elige «Olvidé mi clave».' : '' });
+  const whatsapp = avisoWhatsapp(folio).catch(() => null);
   await enviarCorreo({ plantilla: 'interno', folio, para: await avisos('nueva'), etiqueta: sol.prioridad === 'Urgente' ? 'URGENTE' : 'NUEVA SOLICITUD',
     asunto: (sol.prioridad === 'Urgente' ? 'URGENTE · ' : '') + 'Nueva solicitud ' + folio + ' · ' + productoNombre(sol) + ' · ' + movimientoNombre(sol),
     titulo: productoNombre(sol) + ' · ' + movimientoNombre(sol), parrafos: [sol.solicitante + ' (' + sol.area + ' · ' + sol.correo + ') registró una solicitud.']
@@ -512,6 +513,7 @@ export async function crearSolicitud(datos, cuenta) {
       .concat(sol.horario === 'Sí' ? [['Cita', 'Se requiere cita para entregar o recoger']] : [])
       .concat(sol.tipo === 'devolucion' ? [['Devolución', sol.dev_motivo + ' · ' + (sol.dev_cumple === 'Sí' ? 'cumple todos los puntos' : 'NO cumple todos los puntos: revisar')]] : []),
     boton: { texto: 'Abrir en el panel', url: urlPanel(folio) } });
+  await Promise.race([whatsapp, new Promise((ok) => setTimeout(ok, 12000))]);
   return { folio, clave: claveNueva, solicitud: await vistaPublica(folio) };
 }
 
@@ -935,6 +937,74 @@ export async function adminGuardarAlertas(_t, personas) {
   await fb.setDoc(ref(COL.config, 'avisos'), { personas: lista, correos: lista.map((x) => x.correo) });
   return (await adminConfig()).personas;
 }
+/* ------------------------------------------------------------------ avisos por WhatsApp (CallMeBot, gratis)
+   Lista en sm_config/whatsapp: [{nombre, telefono, clave, activo}]. Solo la ve el administrador (teléfonos y claves).
+   El envío lo hace el Apps Script de correos, que la lee con la cuenta dueña del proyecto. */
+const limpiaTel = (t) => {
+  let v = String(t || '').replace(/[^\d+]/g, '');
+  if (/^\d{10}$/.test(v)) v = '+52' + v;
+  else if (/^52\d{10}$/.test(v)) v = '+' + v;
+  return v;
+};
+export async function adminWhatsapp() {
+  soloAdmin(await sesionPanel(true));
+  const d = (await getOne(ref(COL.config, 'whatsapp')).catch(() => null)) || {};
+  return [].concat(d.personas || []).map((x) => ({ nombre: x.nombre || '', telefono: x.telefono || '', clave: x.clave || '', activo: x.activo !== false }));
+}
+export async function adminGuardarWhatsapp(_t, personas) {
+  soloAdmin(await sesionPanel(true));
+  const lista = [].concat(personas || []).map((x) => ({ nombre: String(x.nombre || '').trim().slice(0, 120), telefono: limpiaTel(x.telefono),
+    clave: String(x.clave || '').trim().slice(0, 40), activo: x.activo !== false })).filter((x) => x.nombre || x.telefono || x.clave);
+  const vistos = new Set();
+  lista.forEach((x) => {
+    const quien = x.nombre || x.telefono || 'una persona';
+    if (!/^\+\d{11,15}$/.test(x.telefono)) throw fallo('Teléfono no válido de ' + quien + ': escribe los 10 dígitos (o con +52).');
+    if (!/^[A-Za-z0-9_-]{4,40}$/.test(x.clave)) throw fallo('Falta la clave de CallMeBot de ' + quien + '.');
+    if (vistos.has(x.telefono)) throw fallo('El teléfono ' + x.telefono + ' está repetido.');
+    vistos.add(x.telefono);
+  });
+  await fb.setDoc(ref(COL.config, 'whatsapp'), { personas: lista, actualizado: ahora() });
+  return adminWhatsapp();
+}
+async function porWhatsapp(datos) {
+  if (!(CFG.correo && /^https:\/\//.test(CFG.correo.url || ''))) throw fallo('El servicio de correos (Apps Script) no está configurado.');
+  const u = auth.currentUser;
+  if (!u) throw fallo('Sin sesión.');
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30000);
+  try {
+    const r = await fetch(CFG.correo.url, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ accion: 'whatsapp', token: await u.getIdToken() }, datos)) });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) throw fallo(j.error || 'El servicio de WhatsApp no respondió.');
+    return j;
+  } catch (e) { throw e.name === 'AbortError' ? fallo('El servicio de WhatsApp no respondió a tiempo.') : e; } finally { clearTimeout(t); }
+}
+/* Prueba desde Configuración: a una persona (índice) o a todas. */
+export async function adminProbarWhatsapp(_t, indice) {
+  soloAdmin(await sesionPanel(true));
+  let j;
+  try { j = await porWhatsapp(typeof indice === 'number' ? { prueba: true, indice } : { prueba: true }); }
+  catch (e) { if (/Destinatarios no válidos/.test(e.message)) throw fallo('Actualiza el Apps Script de correos (falta la parte de WhatsApp).'); throw e; }
+  if (!j.enviados && !(j.errores || []).length) throw fallo('No hay números activos con clave. Guarda la lista primero.');
+  return (j.enviados ? 'Mensaje de prueba enviado a ' + j.enviados + (j.enviados === 1 ? ' número.' : ' números.') : 'No se envió.') +
+    ((j.errores || []).length ? ' Con error: ' + j.errores.join(' · ') : '');
+}
+/* Aviso de solicitud nueva. Queda en la bitácora de correos del folio (medio «whatsapp»). Nunca detiene el flujo. */
+async function avisoWhatsapp(folio) {
+  const reg = { fecha: ahora(), folio, para: 'WhatsApp', asunto: 'WhatsApp · Nueva solicitud ' + folio, estado: 'error', error: '', medio: 'whatsapp' };
+  try {
+    const j = await porWhatsapp({ folio });
+    if (!j.enviados && !(j.errores || []).length) return;        // nadie con WhatsApp activo
+    reg.para = 'WhatsApp · ' + j.enviados + (j.enviados === 1 ? ' persona' : ' personas');
+    reg.estado = j.enviados ? 'enviado' : 'error';
+    reg.error = (j.errores || []).join(' · ').slice(0, 400);
+  } catch (e) {
+    if (/Destinatarios no válidos|no está configurado/.test(e.message)) return;   // script anterior, sin WhatsApp
+    reg.error = String(e.message || e).slice(0, 400);
+  }
+  try { await fb.setDoc(ref(COL.correos, nuevoId()), reg); } catch (e) { /* la bitácora no detiene el flujo */ }
+}
+
 /* Catálogos: áreas, «¿Qué envías?» y tipos de movimiento. */
 export async function adminGuardarCatalogos(_t, cat) {
   soloAdmin(await sesionPanel(true));

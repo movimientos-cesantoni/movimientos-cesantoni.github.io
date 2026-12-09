@@ -1,7 +1,7 @@
 /* Panel de Logística (Liga 2): base de solicitudes. Misma interfaz que la versión probada, con acceso de Firebase. */
-import * as API from './servidor.js?v=38';
-import { libroXlsx, zipArchivos } from './xlsx.js?v=38';
-import { analizarPlantilla, crearGenerador, fechaLarga, aBase64, deBase64 } from './plantilla.js?v=38';
+import * as API from './servidor.js?v=39';
+import { libroXlsx, zipArchivos } from './xlsx.js?v=39';
+import { analizarPlantilla, crearGenerador, fechaLarga, aBase64, deBase64 } from './plantilla.js?v=39';
 window.API = API;
 (function () {
     'use strict';
@@ -851,7 +851,7 @@ window.API = API;
           h('section', { class: 'tarjeta' }, h('h2', null, 'Enlaces'),
             h('p', null, 'Portal para solicitar (compártelo con las áreas): ', h('br'), h('a', { href: c.url, target: '_blank', rel: 'noopener' }, c.url)),
             h('p', null, 'Este panel (base de Logística): ', h('br'), h('a', { href: c.panel, target: '_blank', rel: 'noopener' }, c.panel)))];
-        if (esAdmin) partes.push(plantillaMovimientos(c), autorizacionCorreo(c), alertas(c), consecutivo(c), catalogos(c), lugares(c), usuarios(c.usuarios, c.roles));
+        if (esAdmin) partes.push(plantillaMovimientos(c), autorizacionCorreo(c), alertas(c), avisosWhatsapp(), consecutivo(c), catalogos(c), lugares(c), usuarios(c.usuarios, c.roles));
         mount(main, partes);
       }).catch(fallo);
     }
@@ -881,6 +881,54 @@ window.API = API;
     }
 
     /* Alertas por correo: cada persona elige qué avisos recibe. */
+    /* Avisos por WhatsApp (CallMeBot, gratis): a quién le llega un WhatsApp con cada solicitud nueva. */
+    function avisosWhatsapp() {
+      var filas = [], caja = h('div', null, h('p', { class: 'gris chico' }, 'Cargando…'));
+      function pintar() {
+        mount(caja, filas.length ? h('div', { class: 'tabla-caja' }, h('table', { class: 'tabla-alertas' },
+          h('thead', null, h('tr', null, h('th', null, 'Nombre'), h('th', null, 'WhatsApp (10 dígitos)'), h('th', null, 'Clave de CallMeBot'), h('th', { class: 'centro' }, 'Activo'), h('th', null, ''))),
+          h('tbody', null, filas.map(function (f, i) {
+            var campo = function (k, extra) {
+              var el = h('input', Object.assign({ class: 'entrada', value: f[k] || '' }, extra));
+              el.addEventListener('input', function () { f[k] = el.value; });
+              return el;
+            };
+            var activo = h('input', { type: 'checkbox', checked: f.activo !== false, 'aria-label': 'WhatsApp activo · ' + (f.nombre || 'persona ' + (i + 1)) });
+            activo.addEventListener('change', function () { f.activo = activo.checked; });
+            var probar = h('button', { class: 'liga chico', type: 'button' }, 'Probar');
+            probar.addEventListener('click', function () {
+              U.ocupado(probar, true, 'Enviando…');
+              run('adminProbarWhatsapp', i).then(function (m) { U.ocupado(probar, false); U.toast(m); })
+                .catch(function (e) { U.ocupado(probar, false); fallo(e); });
+            });
+            return h('tr', { class: 'sin-clic' },
+              h('td', null, campo('nombre', { placeholder: 'Nombre', 'aria-label': 'Nombre para WhatsApp' })),
+              h('td', null, campo('telefono', { type: 'tel', placeholder: '492 123 4567', 'aria-label': 'Teléfono de WhatsApp' })),
+              h('td', null, campo('clave', { placeholder: 'Ej. 123456', autocomplete: 'off', 'aria-label': 'Clave de CallMeBot' })),
+              h('td', { class: 'centro' }, activo),
+              h('td', null, probar, ' ', h('button', { class: 'liga chico', type: 'button', onclick: function () { filas.splice(i, 1); pintar(); } }, 'Quitar')));
+          })))) : h('p', { class: 'gris' }, 'Aún no hay números. Agrega a quien debe recibir las solicitudes nuevas por WhatsApp.'));
+      }
+      run('adminWhatsapp').then(function (l) { filas = l; pintar(); }).catch(function (e) { mount(caja, h('p', { class: 'chico', style: 'color:var(--mal)' }, e.message)); });
+      var agregar = h('button', { class: 'btn btn-chico', type: 'button', onclick: function () {
+        filas.push({ nombre: '', telefono: '', clave: '', activo: true }); pintar();
+        var ins = caja.querySelectorAll('input[type=tel]'); if (ins.length) ins[ins.length - 1].focus();
+      } }, '+ Agregar número');
+      var guardar = h('button', { class: 'btn btn-osc btn-chico', type: 'button' }, 'Guardar WhatsApp');
+      guardar.addEventListener('click', function () {
+        U.ocupado(guardar, true, 'Guardando…');
+        run('adminGuardarWhatsapp', filas).then(function (l) { U.ocupado(guardar, false); filas = l; pintar(); U.toast('Números de WhatsApp guardados.'); })
+          .catch(function (e) { U.ocupado(guardar, false); fallo(e); });
+      });
+      return h('section', { class: 'tarjeta' }, h('h2', null, 'Avisos por WhatsApp'),
+        h('p', { class: 'gris chico' }, 'Cada solicitud nueva llega por WhatsApp a estos números (servicio gratuito CallMeBot). El correo sigue llegando igual.'),
+        h('ol', { class: 'gris chico', style: 'margin:6px 0 12px;padding-left:20px' },
+          h('li', null, 'Cada persona entra desde su celular a callmebot.com → «WhatsApp API» y sigue el paso de activación (agregar el número de CallMeBot y mandarle el mensaje que indica).'),
+          h('li', null, 'CallMeBot le responde por WhatsApp con su clave (apikey).'),
+          h('li', null, 'Escribe aquí su nombre, su número de 10 dígitos y esa clave; guarda y da «Probar».')),
+        caja, h('div', { class: 'acciones', style: 'margin-top:10px' }, agregar, guardar));
+    }
+
     function alertas(c) {
       var filas = c.personas.map(function (p) { return { nombre: p.nombre || '', correo: p.correo, alertas: (p.alertas || []).slice() }; });
       var caja = h('div');
